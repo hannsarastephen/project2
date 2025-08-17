@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gallery SOS</title>
+  <style>
+    :root{
+      --bg:#f7f1e1; /* cream/beige */
+      --fg:#2c2c2c;
+      --muted:#8a8a8a;
+      --accent:#d63b3b;
+      --card:#fff9e8;
+    }
+    *{box-sizing:border-box}
+    body{ margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; color:var(--fg); background:var(--bg); }
+    header{ position:sticky; top:0; z-index:10; display:flex; align-items:center; justify-content:space-between; padding:12px 16px; background:var(--card); border-bottom:1px solid #e7dcc4; }
+    .title{font-weight:700; letter-spacing:.2px}
+    .icon-btn{background:transparent; border:0; font-size:22px; cursor:pointer; line-height:1}
+
+    .wrap{max-width:920px; margin:0 auto; padding:12px}
+
+    /* Status bar */
+    .statusbar{ text-align:center; color:var(--muted); font-size:12px; padding:6px 10px; }
+
+    /* Gallery grid */
+    .grid{display:grid; grid-template-columns:repeat(3, 1fr); gap:10px}
+    .card{position:relative; overflow:hidden; border-radius:12px; background:#eee; box-shadow:0 2px 6px rgba(0,0,0,.06)}
+    .card img{display:block; width:100%; height:100%; object-fit:cover; aspect-ratio:1/1; cursor:pointer; user-select:none}
+    .hint{position:absolute; inset:auto auto 8px 8px; background:rgba(0,0,0,.55); color:#fff; padding:2px 6px; border-radius:8px; font-size:12px}
+    .hotspot{position:absolute; left:0; top:0; width:44px; height:44px}
+
+    /* Buttons */
+    .controls{display:flex; gap:10px; margin:16px 0}
+    .btn{appearance:none; border:0; background:#222; color:#fff; padding:10px 14px; border-radius:10px; cursor:pointer; font-weight:600}
+    .btn.secondary{background:#444}
+
+    /* Settings modal */
+    .modal{position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.5); padding:16px}
+    .modal.show{display:flex}
+    .panel{width:100%; max-width:520px; background:#fff; border-radius:14px; padding:18px; box-shadow:0 10px 30px rgba(0,0,0,.2)}
+    .row{display:flex; flex-direction:column; gap:6px; margin:10px 0}
+    label{font-size:14px; color:#333}
+    input{width:100%; padding:10px 12px; border:1px solid #ddd4bb; border-radius:10px; font-size:16px}
+    .panel .actions{display:flex; gap:10px; justify-content:flex-end; margin-top:8px}
+
+    /* Pattern popup */
+    .popup{position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.55); padding:16px}
+    .popup.show{display:flex}
+    .popbox{background:#fff; width:100%; max-width:360px; border-radius:14px; padding:18px}
+
+    .toast{position:fixed; left:50%; transform:translateX(-50%); bottom:18px; background:#222; color:#fff; padding:10px 14px; border-radius:10px; display:none}
+    .toast.show{display:block}
+
+    @media (max-width:640px){ .grid{grid-template-columns:repeat(3,1fr)} }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">Gallery</div>
+    <div>
+      <button id="openPattern" class="icon-btn" title="Open pattern">🔒</button>
+      <button id="openSettings" class="icon-btn" title="Settings">⚙️</button>
+    </div>
+  </header>
+
+  <div id="status" class="statusbar" aria-live="polite"></div>
+
+  <div class="wrap">
+    <div class="controls">
+      <button id="infoBtn" class="btn secondary">How to trigger SOS</button>
+    </div>
+
+    <!-- Gallery Grid -->
+    <div id="gallery" class="grid"></div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal" aria-hidden="true">
+    <div class="panel" role="dialog" aria-modal="true">
+      <h3 style="margin:0 0 6px 0">Gallery Settings</h3>
+      <p style="margin:0 0 12px 0; color:var(--muted); font-size:14px">Enter numbers with country code, <strong>no plus sign</strong>. Example: <code>911234567890</code></p>
+      <div class="row">
+        <label for="wa1">Trusted Contact 1 (WhatsApp)</label>
+        <input id="wa1" placeholder="911234567890" inputmode="numeric" />
+      </div>
+      <div class="row">
+        <label for="call2">Trusted Contact 2 (Call)</label>
+        <input id="call2" placeholder="919876543210" inputmode="numeric" />
+      </div>
+      <div class="row">
+        <label for="pattern">Pattern / Passcode</label>
+        <input id="pattern" type="password" placeholder="Set a secret pattern (e.g. 2580)" />
+      </div>
+      <div class="actions">
+        <button id="closeSettings" class="btn secondary">Cancel</button>
+        <button id="saveSettings" class="btn">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pattern Popup -->
+  <div id="patternPopup" class="popup" aria-hidden="true">
+    <div class="popbox">
+      <h3 style="margin:0 0 10px 0">Enter Pattern</h3>
+      <p style="margin:0 0 8px 0; color:var(--muted); font-size:14px">On success: WhatsApp SOS to Contact 1 + CALL Contact 2.</p>
+      <div class="row">
+        <input id="patternInput" type="password" placeholder="Enter saved pattern" />
+      </div>
+      <div style="display:flex; gap:10px; justify-content:flex-end">
+        <button id="cancelPattern" class="btn secondary">Cancel</button>
+        <button id="submitPattern" class="btn">Submit</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">SOS…</div>
+
+  <script>
+    // ---------- Helpers ----------
+    const $ = (sel) => document.querySelector(sel);
+    const Status = { set: (msg) => { const s = $('#status'); if (s) s.textContent = msg || ''; } };
+
+    const STORAGE = {
+      wa1: 'waContact1', // WhatsApp contact (country code, no +)
+      call2: 'callContact2', // Call contact (country code, no +)
+      pattern: 'sosPattern'
+    };
+
+    const MIN_DIGITS = 8;
+    const isSecure = () => window.isSecureContext || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+
+    function normalizeNumber(v) { return (v || '').toString().replace(/\D+/g, ''); }
+
+    function saveSettingsToStorage() {
+      const v1 = normalizeNumber($('#wa1').value);
+      const v2 = normalizeNumber($('#call2').value);
+      const pat = $('#pattern').value.trim();
+      if (!v1 || v1.length < MIN_DIGITS) { alert('Please set Contact 1 (WhatsApp) with country code.'); return false; }
+      if (!v2 || v2.length < MIN_DIGITS) { alert('Please set Contact 2 (Call) with country code.'); return false; }
+      if (!pat) { alert('Please set a pattern/passcode.'); return false; }
+      localStorage.setItem(STORAGE.wa1, v1);
+      localStorage.setItem(STORAGE.call2, v2);
+      localStorage.setItem(STORAGE.pattern, pat);
+      return true;
+    }
+
+    function loadSettingsToForm() {
+      $('#wa1').value = localStorage.getItem(STORAGE.wa1) || '';
+      $('#call2').value = localStorage.getItem(STORAGE.call2) || '';
+      $('#pattern').value = localStorage.getItem(STORAGE.pattern) || '';
+    }
+
+    function showToast(msg, ms=1500){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); setTimeout(()=> t.classList.remove('show'), ms); }
+
+    // --- Precise GPS with refinement and clear error messages ---
+    async function getPrecisePosition(opts={}) {
+      const desiredAccuracy = opts.desiredAccuracy ?? 50; // meters
+      const improveMs = opts.improveMs ?? 8000; // keep listening for better fix
+      const hardTimeoutMs = opts.hardTimeoutMs ?? 15000; // absolute stop
+
+      // Basic environment checks
+      if (!('geolocation' in navigator)) throw new Error('Geolocation not supported on this device/browser.');
+      if (!isSecure()) throw new Error('This page must be served over HTTPS or localhost for GPS to work.');
+
+      // Permissions API (best-effort)
+      try {
+        if (navigator.permissions && navigator.permissions.query) {
+          const st = await navigator.permissions.query({ name: 'geolocation' });
+          if (st.state === 'denied') throw new Error('Location permission is denied. Please enable it in your browser/app settings and reload.');
+        }
+      } catch(_) { /* ignore */ }
+
+      return new Promise((resolve, reject) => {
+        let done = false; let best = null; let timerImprove, timerHard; let watchId;
+
+        function finishSuccess(pos){ if (done) return; done = true; cleanup();
+          const out = { lat: +pos.coords.latitude.toFixed(6), lon: +pos.coords.longitude.toFixed(6), accuracy: pos.coords.accuracy };
+          resolve(out);
+        }
+        function finishBestOrFail(err){ if (done) return; done = true; cleanup(); if (best) {
+            resolve({ lat: +best.coords.latitude.toFixed(6), lon: +best.coords.longitude.toFixed(6), accuracy: best.coords.accuracy });
+          } else { reject(err || new Error('Unable to acquire GPS fix.')); }
+        }
+        function cleanup(){ try { clearTimeout(timerImprove); clearTimeout(timerHard); if (watchId!=null) navigator.geolocation.clearWatch(watchId); } catch(_){}}
+
+        function onSuccess(pos){
+          const acc = pos.coords.accuracy || 9999;
+          best = (!best || acc < best.coords.accuracy) ? pos : best;
+          Status.set(`GPS: ${acc.toFixed ? acc.toFixed(0) : acc} m accuracy`);
+          if (acc <= desiredAccuracy) finishSuccess(pos);
+        }
+        function onError(err){ Status.set(`GPS error: ${err && err.message ? err.message : 'unknown'}`); }
+
+        // Start watching for high-accuracy updates
+        try {
+          watchId = navigator.geolocation.watchPosition(onSuccess, onError, { enableHighAccuracy: true, maximumAge: 0, timeout: hardTimeoutMs });
+        } catch(e){ return reject(e); }
+
+        // Give it a window to improve, then accept best so far
+        timerImprove = setTimeout(() => finishBestOrFail(new Error('Timed out waiting for a precise fix.')), improveMs);
+        // Hard timeout to avoid hanging forever
+        timerHard = setTimeout(() => finishBestOrFail(new Error('GPS hard timeout.')), hardTimeoutMs);
+      });
+    }
+
+    // Network/IP fallback (clearly marked as approximate)
+    async function getApproxPositionViaIP(){
+      try {
+        const r = await fetch('https://ipapi.co/json/');
+        const j = await r.json();
+        if (j && j.latitude && j.longitude) {
+          return { lat: +(+j.latitude).toFixed(6), lon: +(+j.longitude).toFixed(6), accuracy: null, approximate: true };
+        }
+      } catch(_){}
+      throw new Error('Unable to get approximate location from network.');
+    }
+
+    async function getBestPosition() {
+      try {
+        Status.set('Requesting GPS…');
+        const gps = await getPrecisePosition();
+        return gps; // precise
+      } catch (e) {
+        // As last resort, try IP (approx). We'll label it clearly.
+        Status.set('GPS failed. Trying approximate network location…');
+        const approx = await getApproxPositionViaIP();
+        return approx;
+      }
+    }
+
+    function buildSOSMessage(loc, modeLabel='SOS'){
+      const dt = new Date();
+      const stamp = dt.toLocaleString();
+      const line1 = loc && loc.approximate ? `${modeLabel} (Approximate location)` : `${modeLabel}`;
+      const mapLink = loc ? `https://www.google.com/maps?q=${loc.lat},${loc.lon}` : 'Location unavailable';
+      const acc = (loc && typeof loc.accuracy === 'number') ? `\nAccuracy: ~${Math.round(loc.accuracy)} m` : '';
+      return encodeURIComponent(`${line1}! Please help.\nTime: ${stamp}\nMy location: ${mapLink}${acc}`);
+    }
+
+    function sendWhatsApp(num, encodedMessage){ if (!num) return; window.open(`https://wa.me/${num}?text=${encodedMessage}`, '_blank'); }
+    function makeCall(num){ if (!num) return; window.open(`tel:${num}`, '_self'); }
+
+    async function sendWhatsAppWithLocationToC1(modeLabel){
+      const c1 = normalizeNumber(localStorage.getItem(STORAGE.wa1));
+      if (!c1 || c1.length < MIN_DIGITS){ alert('Set Contact 1 (WhatsApp) in Settings.'); return; }
+      showToast('Getting location…');
+      let loc;
+      try { loc = await getBestPosition(); }
+      catch(e){ alert(e.message || 'Location error. Check permissions and HTTPS.'); return; }
+      showToast('Opening WhatsApp…');
+      const msg = buildSOSMessage(loc, modeLabel);
+      sendWhatsApp(c1, msg);
+    }
+
+    async function patternSOS(){
+      const c1 = normalizeNumber(localStorage.getItem(STORAGE.wa1));
+      const c2 = normalizeNumber(localStorage.getItem(STORAGE.call2));
+      if (!c1 || !c2){ alert('Please set both contacts in Settings.'); return; }
+      showToast('Getting location…');
+      let loc;
+      try { loc = await getBestPosition(); }
+      catch(e){ alert(e.message || 'Location error. Check permissions and HTTPS.'); return; }
+      // Open WhatsApp first, then trigger call
+      showToast('Sending WhatsApp and placing call…');
+      const msg = buildSOSMessage(loc, 'SOS (Pattern)');
+      sendWhatsApp(c1, msg);
+      // Small delay to avoid some popup blockers hitting both at once
+      setTimeout(() => makeCall(c2), 400);
+    }
+
+    // ---------- UI: Settings ----------
+    const settingsModal = $('#settingsModal');
+    $('#openSettings').addEventListener('click', () => { loadSettingsToForm(); settingsModal.classList.add('show'); settingsModal.setAttribute('aria-hidden','false'); });
+    $('#closeSettings').addEventListener('click', () => { settingsModal.classList.remove('show'); settingsModal.setAttribute('aria-hidden','true'); });
+    $('#saveSettings').addEventListener('click', () => {
+      if (saveSettingsToStorage()) { settingsModal.classList.remove('show'); settingsModal.setAttribute('aria-hidden','true'); alert('Settings saved.'); }
+    });
+
+    // ---------- UI: Pattern Popup ----------
+    const patternPopup = $('#patternPopup');
+    $('#openPattern').addEventListener('click', () => { $('#patternInput').value=''; patternPopup.classList.add('show'); patternPopup.setAttribute('aria-hidden','false'); });
+    $('#cancelPattern').addEventListener('click', () => { patternPopup.classList.remove('show'); patternPopup.setAttribute('aria-hidden','true'); });
+    $('#submitPattern').addEventListener('click', () => {
+      const saved = localStorage.getItem(STORAGE.pattern) || '';
+      const entered = $('#patternInput').value.trim();
+      if (!saved){ alert('No pattern set. Open Settings.'); return; }
+      if (entered !== saved){ alert('Incorrect pattern.'); return; }
+      patternPopup.classList.remove('show'); patternPopup.setAttribute('aria-hidden','true');
+      patternSOS();
+    });
+
+    // ---------- Gallery ----------
+    const gallery = $('#gallery');
+    const PLACEHOLDERS = Array.from({length:9}, (_,i)=> `https://picsum.photos/seed/${i+11}/600/600`);
+
+    PLACEHOLDERS.forEach((src, idx) => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      const img = document.createElement('img');
+      img.src = src; img.alt = `photo-${idx+1}`;
+      card.appendChild(img);
+
+      if (idx===0){
+        const hint = document.createElement('div');
+        hint.className = 'hint'; hint.textContent = 'Top-left tap → WhatsApp SOS (C1)';
+        const spot = document.createElement('div');
+        spot.className = 'hotspot';
+        card.appendChild(hint);
+        card.appendChild(spot);
+        spot.addEventListener('click', (e) => {
+          e.stopPropagation();
+          sendWhatsAppWithLocationToC1('SOS (Top-left)');
+        });
+      }
+
+      // Triple-tap any image → CALL Contact 2
+      let tapCount = 0; let timer = null; const TAP_WINDOW = 600; // ms
+      card.addEventListener('click', () => {
+        tapCount++;
+        clearTimeout(timer);
+        if (tapCount >= 3){
+          tapCount = 0;
+          const c2 = normalizeNumber(localStorage.getItem(STORAGE.call2));
+          if (!c2 || c2.length < MIN_DIGITS){ alert('Set Contact 2 (Call) in Settings.'); return; }
+          makeCall(c2);
+          return;
+        }
+        timer = setTimeout(()=>{ tapCount = 0; }, TAP_WINDOW);
+      });
+
+      gallery.appendChild(card);
+    });
+
+    // Info button
+    $('#infoBtn').addEventListener('click', () => {
+      alert('SOS Triggers:\n\n• Tap the TOP-LEFT of the FIRST photo → WhatsApp SOS to Contact 1 with location.\n• TRIPLE-TAP any photo → CALL Contact 2.\n• Press the 🔒 icon and enter your PATTERN → WhatsApp SOS to Contact 1 + CALL Contact 2.');
+    });
+
+    // Initial environment hint
+    window.addEventListener('load', () => {
+      Status.set(isSecure() ? 'Ready. For best accuracy: enable GPS/High accuracy.' : 'Open this page via HTTPS or localhost for GPS to work.');
+    });
+  </script>
+  <script src="https://maps.googleapis.com/maps/api/js?key=YOUR_API_KEY&libraries=places"></script>
+</body>
+</html>
